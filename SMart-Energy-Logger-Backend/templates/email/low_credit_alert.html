@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Low Credit Alert</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .header {
+            background-color: #ff9800;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            border-radius: 5px 5px 0 0;
+        }
+        .content {
+            background-color: #f9f9f9;
+            padding: 30px;
+            border-radius: 0 0 5px 5px;
+        }
+        .alert-box {
+            background-color: #fff3cd;
+            border-left: 4px solid #ff9800;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .credit-info {
+            background-color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+        .button {
+            display: inline-block;
+            background-color: #4CAF50;
+            color: white;
+            padding: 12px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>⚠️ Low Credit Alert</h1>
+    </div>
+    <div class="content">
+        <p>Hello {{ user.first_name }},</p>
+        
+        <div class="alert-box">
+            <h3 style="margin-top: 0;">Your Energy Credit is Running Low!</h3>
+            <p>Your energy meter is approaching the minimum balance threshold.</p>
+        </div>
+        
+        <div class="credit-info">
+            <p><strong>Meter Serial Number:</strong> {{ meter.serial_number }}</p>
+            <p><strong>Current Balance:</strong> KES {{ meter.credit_balance }}</p>
+            <p><strong>Alert Threshold:</strong> KES {{ threshold }}</p>
+        </div>
+        
+        <p>To avoid service disconnection, please recharge your account as soon as possible.</p>
+        
+        <a href="#" class="button">Recharge Now</a>
+        
+        <p><strong>How to Recharge:</strong></p>
+        <ol>
+            <li>Login to your account</li>
+            <li>Navigate to "Payments"</li>
+            <li>Select your meter and amount</li>
+            <li>Complete payment via M-Pesa</li>
+        </ol>
+        
+        <p>Need help? Contact our support team at support@smartenergy.com</p>
+        
+        <p>Best regards,<br>Smart Energy Logger Team</p>
+    </div>
+    <div class="footer">
+        <p>© 2025 Smart Energy Logger. All rights reserved.</p>
+        <p>This is an automated alert. Please do not reply to this message.</p>
+    </div>
+</body>
+</html>

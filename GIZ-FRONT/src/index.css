@@ -1,0 +1,185 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,600&display=swap');
+
+:root {
+  --brand-black: #0f1923;
+  --brand-white: #ffffff;
+  --brand-off-white: #f5f7f5;
+  --brand-accent: #1a7a4a;
+  --brand-accent-mid: #22a86a;
+  --brand-accent-light: #d1f5e4;
+  --brand-accent-pale: #f0faf5;
+  --brand-data: #2d5be3;
+  --brand-data-light: #dce7ff;
+  --gray-50: #fafafa;
+  --gray-100: #f4f5f4;
+  --gray-200: #e4e7e4;
+  --gray-300: #d1d5d1;
+  --gray-400: #9ea89e;
+  --gray-500: #6b7a6b;
+  --gray-600: #4d5c4d;
+  --gray-700: #384538;
+  --gray-800: #242e24;
+  --gray-900: #151c15;
+  --success: #16a34a;
+  --success-light: #dcfce7;
+  --warning: #d97706;
+  --warning-light: #fef3c7;
+  --danger: #dc2626;
+  --danger-light: #fee2e2;
+  --info: #2563eb;
+  --info-light: #dbeafe;
+  --font-display: 'Playfair Display', Georgia, serif;
+  --font-body: 'IBM Plex Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+  --shadow-sm: 0 1px 4px rgba(15, 25, 35, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 25, 35, 0.09);
+  --shadow-lg: 0 12px 32px rgba(15, 25, 35, 0.11);
+  --shadow-green: 0 4px 24px rgba(26, 122, 74, 0.18);
+
+  font-family: var(--font-body);
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--brand-black);
+  background-color: var(--brand-off-white);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--brand-off-white);
+  color: var(--brand-black);
+}
+
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    color: var(--brand-black);
+  }
+
+  p,
+  span,
+  li,
+  label,
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  th,
+  td {
+    font-family: var(--font-body);
+  }
+
+  input,
+  select,
+  textarea {
+    background: var(--brand-white);
+    border: 1px solid var(--gray-300);
+    color: var(--gray-800);
+    box-shadow: var(--shadow-sm);
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: var(--brand-accent);
+    box-shadow: 0 0 0 2px rgba(26, 122, 74, 0.16);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply px-4 py-2 rounded-lg font-medium transition-colors;
+  }
+
+  .btn-primary {
+    @apply bg-primary-600 text-white hover:bg-primary-700;
+    box-shadow: var(--shadow-green);
+  }
+
+  .btn-secondary {
+    @apply bg-gray-200 text-gray-800 hover:bg-gray-300;
+  }
+
+  .btn-danger {
+    @apply bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .input {
+    @apply w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500;
+  }
+
+  .card {
+    @apply bg-white rounded-2xl p-6;
+    border: 1px solid var(--gray-200);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+.telemetry-product {
+  background: radial-gradient(circle at 100% 0%, var(--brand-accent-pale) 0%, var(--brand-off-white) 40%);
+}
+
+.telemetry-product .hero-overline {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--brand-accent);
+}
+
+.telemetry-product .hero-title {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+  color: var(--brand-black);
+}
+
+.telemetry-product .hero-rule {
+  height: 2px;
+  width: 72px;
+  background: var(--brand-accent);
+  border-radius: 999px;
+}
+
+.telemetry-product .finance-card {
+  border-radius: 16px;
+  border: 1px solid var(--gray-200);
+  box-shadow: var(--shadow-sm);
+}
+
+.telemetry-product .positive-card {
+  border-left: 3px solid var(--brand-accent);
+}
+
+.telemetry-product .metric-value {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.telemetry-product table thead {
+  background: var(--gray-100);
+}
+
+.telemetry-product table tbody tr:nth-child(even) {
+  background: #fafcfa;
+}
+
+.telemetry-product .mono {
+  font-family: var(--font-mono);
+}

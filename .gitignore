@@ -1,0 +1,7 @@
+.vscode
+tes*
+tes*.*
+co*.c
+mqtt*.c
+*.zip
+*er.ino

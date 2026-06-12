@@ -1,0 +1,1491 @@
+/*
+ * This file contains the function declaration that are used throghout the project.
+ * All functions are therefore to be explicitly defined here 
+*/
+#include"pinout.h"
+
+#ifndef func_GUARD_H
+#define func_GUARD_H
+#endif
+
+
+// write a display message to the lcd
+void Write_static_Lcd(int row, int column,char *message);
+void Write_dynamic_Lcd(int wrow, int wcolumn, int screenwidth, char *message);
+void shift_letters(int screen_size ,char *text, char new_letter);
+
+// TODO implement message queing in displaying text to lcd using a tree
+
+
+// TODO set RTC time
+// check if RTC lost power and set the time
+// void Set_RTC_Time();
+String Get_Time();
+// int Set_RTC_Alarm(int seconds);
+// void Time_Switching();
+
+// sim7600 
+char  *GetGPSLocation();
+void SendMessageSim7600(char *phonenumber, char *Textmessage);
+
+
+// Voltage and current measurement
+JsonDocument V_I_sensor_readings(int SAMPLE_RATE);
+JsonDocument Temp_H_sensor_readings();
+int format_sensor_data();
+int Send_Sensor_Data();
+int GSM_Restore_Connectivity();
+
+
+int Check_Tokens();
+int Send_AT_Commands(String command, int Timeout);
+char *gsmerrno();
+
+// MQTT connection using AT commands
+int GSM_NET_Setup();
+int GSM_MQTT_Setup();
+int GSM_MQTT_Publish(String Topic, String message);
+
+// MQTT connection using AIS lib
+int MQTT_SETUP();
+int MQTT_PUBLISH_MSG(String Topic, String Message);
+int MQTT_Subscribe(String Topic);
+int MQTT_Restore_Connectivity();
+
+char* int_to_string(int integer);
+
+
+
+// SD file storage and management.
+// extern void sim_setup();
+// local storage setup 
+// int db_open(const char *filename, sqlite3 **db);
+// static int callback(void *data, int argc, char **argv, char **azColName);
+// int db_exec(sqlite3 *db, const char *sql);
+
+void displayAllRecords();
+void createAndPopulateTable() ;
+#include"sensors.h"
+#include"sys_api_ini.h"
+#include"dataprocessing.h"
+
+#include <esp_task_wdt.h>
+
+void setup() {
+  // start ESP serial
+  Serial.begin(115200);
+  
+  // switch load off
+  pinMode(Load_Control,OUTPUT);
+  digitalWrite(Load_Control,LOW);
+
+  // Set GPIO pins
+  // pinMode(Buzzer_Pin,OUTPUT);
+  // noTone(Buzzer_Pin);
+  // pinMode(METER_STARTING,OUTPUT);
+  // pinMode(METER_ON,OUTPUT);
+  // pinMode(METER_ERROR,OUTPUT);
+  // pinMode(MQTT_ON,OUTPUT);
+  // pinMode(MQTT_OFF,OUTPUT);
+
+  // Disable watchdog temporarily to see where it hangs
+    esp_task_wdt_deinit();
+
+  pinMode(PUSH_BUTTON,INPUT);
+  // pinMode(PUSH_BUTTON,INPUT);
+
+  // set up other sensors
+  lcd.init();
+
+  // digitalWrite(METER_STARTING,HIGH);
+  Write_dynamic_Lcd(1,1,16,"System starting up");
+  
+  rtc.begin();
+  bme.begin(0x76);
+
+   if (!SPIFFS.begin(true)) {
+    Serial.println("   ✗ Failed to mount SPIFFS!");
+    return;
+  }
+  // connect to GSM using AIS 
+  SIM7600_SETUP();
+  // Set RTC time and date
+  Set_RTC_Time();
+
+  // System should not start if parameters cannot be measured
+  while(!ads.begin())
+  {
+    Serial.println("ADC cannot be setup contact support");
+    Write_dynamic_Lcd(1,1,16,"ADC cannot be setup contact support");
+
+  // digitalWrite(METER_ERROR,HIGH);
+  }
+  // digitalWrite(METER_ERROR,LOW);
+  // wifi_setup();
+  // setup MQTT
+  // espClient.setInsecure();
+  MQTT_SETUP();
+
+  // TODO replace this with a function to check if an alarm was set up and if not set condition to set load off by default
+   #ifdef TIME_SWITCH
+    Set_RTC_Alarm(100);
+   #else TIME_SWITCH
+    Set_RTC_Alarm(10);
+   #endif 
+  // switch_load(false);
+  // Write_dynamic_Lcd(1, 1, 16, "System setup complete");
+  // check electricity tokens
+  // Serial.;
+  // digitalWrite(METER_ON,HIGH);
+  // digitalWrite(METER_STARTING,LOW);
+
+}
+
+// TODO register keypad pressing as an interupt
+
+void loop() {
+
+
+  // read sensor data and encode into json
+  JsonDocument power_readings;
+  power_readings = V_I_sensor_readings(ADC_SAMPLE_RATE);
+
+  // consumed_tokens = consumed_tokens + power_readings["energy"];
+  Serial.print("Consumed power is: ");
+  Serial.println(consumed_tokens);
+
+  JsonDocument env_readings;
+  env_readings = Temp_H_sensor_readings();
+  
+  // serialize the json into a string
+  String power_message, env_message;
+  serializeJson(env_readings, env_message);
+  serializeJson(power_readings, power_message);
+  serializeJson(power_readings, Serial);
+  
+  
+
+
+
+// Time switching LCD setup
+  #ifdef TIME_SWITCH
+
+    // datetime structure
+    char date[10] = "hh:mm:ss";
+    DateTime Current_Time  = rtc.now();
+    DateTime off_time = rtc.getAlarm1();
+    DateTime alarm_correct (Current_Time.year(), Current_Time.month(), off_time.day(), off_time.hour(), off_time.minute(), off_time.second());
+
+    char off[20] = "YYYY:MM:DD hh:mm:ss";
+    alarm_correct.toString(off);
+    // Serial.print(off);
+    // Serial.print("----------------");
+    String LCD_Time;
+
+    char Current[20] = "YYYY:MM:DD hh:mm:ss";
+    Current_Time.toString(Current);
+    // Serial.println(Current);
+    
+    // get time remaining
+    TimeSpan time_remaining = alarm_correct - Current_Time;
+    int32_t seconds = time_remaining.totalseconds();
+
+    if ( seconds > 0)
+    {
+    // update lcd screen
+    int str_len = LCD_Time.length() + 1; // +1 for the null terminator
+    char lcd_time[str_len];             // Create the buffer
+    sprintf(lcd_time,"%dD %dH %dM %dS",time_remaining.days(), time_remaining.hours(), time_remaining.minutes(), time_remaining.seconds());
+    
+    Write_static_Lcd(0, 0, " Time remaining:");
+    Write_static_Lcd(3, 1, lcd_time);
+    delay(500);
+    // lcd.clear();
+    
+    int button_status = digitalRead(PUSH_BUTTON);
+    
+    if ( button_status  == LOW) 
+    {
+      switch_load (true);
+      Serial.println("Switched load through button");
+    }
+    else if ( button_status  == HIGH ) 
+    {
+      switch_load (false);
+      Serial.println("Load turned on");
+    }
+    }
+
+
+      // Store data locally
+    if ( Store_Local )
+    {
+    // get sensor readings
+    float Temp = env_readings["Temp"];
+    float P_Bar = env_readings["Pressure"];
+    float Humid = env_readings["Humidity"];
+    float Vol_In = power_readings["Voltage"];
+    float Current_In = power_readings["current"];
+
+    // store sensor readings
+
+     const void* values1[] = {&ID ,&Temp, &Humid, &P_Bar, &Vol_In, &Current_In};
+    db.insert(values1);
+      result = db.saveToFile(DB_FILENAME);
+  if (result == IMDB_OK) {
+    Serial.println("   ✓ Database saved successfully!");
+  } else {
+    Serial.printf("   ✗ Error saving: %s\n", ESP32IMDB::resultToString(result));
+  }
+    ID++;
+    // Send data through MQTT
+   }
+  else {
+
+    Serial.println("Publishing message");
+    MQTT_PUBLISH_MSG(PW_SENSOR_TOPIC, power_readings);
+    MQTT_PUBLISH_MSG(ENV_SENSOR_TOPIC, env_readings);
+    // switch_load(true);
+    Client.loop();
+    // #endif
+    }
+
+    
+
+#else
+// test by decreasing the token balance by 0.001
+Serial.println("Token based system");
+  if (Create_alarm_flag)
+  {
+   rtc.clearAlarm(1);
+    token_balance = token_balance - consumed_tokens;
+
+   // reset consumed tokens to 0.0 or next deduction cycle
+   consumed_tokens = 0.0;
+   Serial.print("Token balance is");
+   Serial.print(token_balance,10);
+   // update token stored in NVM
+   sett_data.putFloat("tk_bal",token_balance);
+   Serial.println("Error happens ater");
+   Set_RTC_Alarm(10);
+   Create_alarm_flag = false;
+
+    char chr_token_balance[20];
+    Serial.print("Token is");
+    Serial.println(token_balance);
+    dtostrf(token_balance, 10,8 , chr_token_balance);
+
+    Serial.print("Token char is");
+    Serial.println(chr_token_balance);
+    Write_static_Lcd(0, 0, " Token balance:");
+    Write_static_Lcd(2, 1, chr_token_balance);
+
+    // switch load off if token balance falls below 0.01
+
+  }
+    // Switch load through push button
+    int button_status = digitalRead(PUSH_BUTTON);
+    if ( button_status  == LOW && token_balance < 0.01 || button_status  == LOW) 
+    {
+      switch_load (true);
+      Serial.println("Switched load through button");
+    }
+    else (  button_status  == HIGH  && token_balance > 0.01 )
+    {
+      switch_load (false);
+    }
+
+      // Store data locally
+    if ( Store_Local )
+    {
+    // get sensor readings
+    float Temp = env_readings["Temp"];
+    float P_Bar = env_readings["Pressure"];
+    float Humid = env_readings["Humidity"];
+    float Vol_In = power_readings["Voltage"];
+    float Current_In = power_readings["current"];
+
+    // store sensor readings
+
+     const void* values1[] = {&ID ,&Temp, &Humid, &P_Bar, &Vol_In, &Current_In};
+    db.insert(values1);
+      result = db.saveToFile(DB_FILENAME);
+  if (result == IMDB_OK) {
+    Serial.println("   ✓ Database saved successfully!");
+  } else {
+    Serial.printf("   ✗ Error saving: %s\n", ESP32IMDB::resultToString(result));
+  }
+    ID++;
+    // Send data through MQTT
+   }
+  else {
+
+    Serial.println("Publishing message");
+    MQTT_PUBLISH_MSG(PW_SENSOR_TOPIC, power_readings);
+    MQTT_PUBLISH_MSG(ENV_SENSOR_TOPIC, env_readings);
+    // switch_load(true);
+    Client.loop();
+    // #endif
+    }
+
+    
+
+
+#endif
+
+
+}
+/*
+ * this file contains the defination of the GPIO pins used and the sensors
+ * connected to each IO pin
+ * It also manages the external libraries that are to be included in the 
+ * project
+*/
+
+// C libraries
+#include<string.h>
+#include<stdlib.h>
+#include<stdio.h> 
+// #include<WiFi.h>
+// #include <WiFiClientSecure.h>
+
+
+// ESP32 libraries
+#include <Wire.h> 
+#include <LiquidCrystal_I2C.h>
+#include <RTClib.h>
+#include <Keypad.h>
+#include <Adafruit_BME280.h>
+#include <Adafruit_ADS1X15.h>
+#include "driver/gpio.h"
+
+// SIM7600 connection libraries
+#include <SIM76xx.h>          // library by AIS00
+#include <GSMClientSecure.h>  // use SECURE version
+#include <PubSubClient.h>  
+#include <ArduinoJson.h>
+
+// local storage headers
+#include <ESP32IMDB.h>
+#include "SPIFFS.h"
+
+// define board separator pins s and s2 mini
+#define S 0x01;
+#define TIME_SWITCH 0x01;
+
+// IIC pins configuration
+#ifndef S
+// S2 mini IIC pins
+#define IICSDA 8
+#define IICSCL 9
+#else
+// esp32S IIC pins
+#define IICSDA 21
+#define IICSCL 22  
+#endif  
+
+
+// UART 2 pin defination
+#define RXD2 16
+#define TXD2 17
+
+// clock interrupt pin
+#define CLOCK_INTERRUPT_PIN 4
+
+// GSM UART configuration
+HardwareSerial sim7600(2);
+
+// setup coms with sim7600 using AIS library
+// SIM76XX SIM7600(16,17,12);
+
+// LCD IIC address 0x27
+LiquidCrystal_I2C lcd(0x27,20,4); 
+
+// RTC IIC address
+RTC_DS3231 rtc;
+
+// BME280 temp sensor IIC address
+Adafruit_BME280 bme;
+
+// ADC sensor IIC address
+Adafruit_ADS1115 ads;
+
+// load control pin
+#define Load_Control 14
+// #define Buzzer_Pin 13
+
+//set up keypad configuration
+const byte ROWS = 4;
+const byte COLS = 3;
+
+char keys [ROWS][COLS] = {
+    {'1' , '2' , '3'},
+    {'4' , '5' , '6'},
+    {'7' , '8' , '9'},
+    {'*' ,'0' , '#' }
+};
+
+
+// Use this when using a keypad
+// byte rowpins[ROWS] = {5, 17, 16, 4};
+// byte columnpins[COLS] = {0, 2, 15};
+
+// Keypad keypad = Keypad(makeKeymap(keys), rowpins, columnpins, ROWS, COLS);
+
+// volatge divider resistor values
+const float R1 = 1000000.0;
+const float R2 = 20000.0;
+
+// shunt resistor parameters
+const float Current_R = 0.0015;
+double consumed_tokens = 0.0;
+
+// set ADC sampling rate
+const int ADC_SAMPLE_RATE = 20;
+long cummulative_t;
+
+// MQTT server connection details
+// char* MQTT_SERVER = "a3d242a271f04d2eb18abaf4d08d4dc1.s1.eu.hivemq.cloud" ;
+// int MQTT_PORT =  8883;
+// char* MQTT_USER = "Emmanuel";
+// char* MQTT_PASS  = "GIZtesting1";
+// char* MQTT_CLIENTID = "ESP32S-Hivemq-mqtt";
+
+char* MQTT_SERVER = "7d638e33f88b446db4018e119e89a801.s1.eu.hivemq.cloud" ;
+int MQTT_PORT =  8883;
+char* MQTT_USER = "hivemq.webclient.1779468247729";
+char* MQTT_PASS  = "0fFEr2Ou.J6:&T*qpd8K";
+char* MQTT_CLIENTID = "ESP32S-Hivemq-mqtt";
+
+// the metere id is a 20 digit long id number
+// TODO store meter id in flash memory?
+// start namespace to store data in NVM
+// sett_data.begin("GIZ-env", false);
+
+// store meter id in NVM
+// de LED pin and purpose
+// #define MQTT_ON 18
+// #define MQTT_OFF 14
+// #define METER_STARTING 5
+// #define METER_ERROR 34
+// #define METER_ON 19
+#define PUSH_BUTTON 34
+
+// Create database instance
+ESP32IMDB db;
+
+// local storage settings
+const char* DB_FILENAME = "/sensor_data.imdb";
+
+IMDBResult result;
+bool Store_Local;
+int ID = 1;
+
+char* Meter_ID = "75365883245780414873";
+
+String APN = "safaricom"; 
+
+#define SEALEVELPRESSURE_HPA (1013.25)
+
+// define the mqtt topics that will be used to publish data
+// #define ENV_SENSOR_TOPIC "DClogger/environment"
+// #define PW_SENSOR_TOPIC "DClogger/parameters"
+#define ENV_SENSOR_TOPIC "logger/env"
+#define PW_SENSOR_TOPIC "logger/power"
+
+// topics the MQTT will subscribe to
+#define LOAD_TOKEN_TOPIC "DClogger/token"
+// #define PW_SENSOR_TOPIC "DClogger/"
+
+void switch_load(bool setstatus);
+
+
+// differentaite between Token and Time based meter
+#ifdef TIME_SWITCH
+// time switching logic and functions
+// callback function for when the alarm is triggered
+void Time_Switching()
+{
+  // switch load off when alarm triggered
+  // Serial.println("Switching load off");
+  switch_load(true);
+} 
+
+// enable RTC alarms to be used as interrupts
+void Set_RTC_Time()
+{
+
+  // set time when the RTC  lost power
+   if ( rtc.lostPower() )
+  {
+
+    rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+    Serial.println(__DATE__);
+    Serial.println(__TIME__);
+
+    Serial.println("lost power");
+  }
+
+  // setup the RTC to be able to set alarms to be used as interrupts
+  // disable RTC 32K pin
+  rtc.disable32K();
+
+  // set interrupt to trigger using falling edge
+  pinMode(CLOCK_INTERRUPT_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(CLOCK_INTERRUPT_PIN), Time_Switching, FALLING);
+
+  // clear alarm 1 and 2
+  rtc.clearAlarm(1);
+  rtc.clearAlarm(2);
+
+  // stop oscillating signals at SQW pin 
+  rtc.writeSqwPinMode(DS3231_OFF);
+
+  // disable alarm 2
+  rtc.disableAlarm(2);
+}
+
+// set RTC alarm
+int Set_RTC_Alarm(int seconds)
+{
+  // TODO
+  // set up cumulative time periods
+  // reset SQW and alarm 1 flag
+
+  DateTime alarm_time_set = rtc.now() + TimeSpan(0, 0, 0, seconds);
+
+    Serial.print("Alarm set to ");
+  char off[20] = "YYYY:MM:DD hh:mm:ss";
+    alarm_time_set.toString(off);
+    Serial.println(off);
+
+  if ( !rtc.setAlarm1(rtc.now()+TimeSpan(seconds), DS3231_A1_Hour))
+  {
+    Serial.println("Error creating alarm");
+      return 0;
+  }
+  else
+  {
+    Serial.print("Alarm created to happen in: ");
+    Serial.print(seconds);
+    Serial.println(".");
+      return 1;
+  }
+}
+
+void MQTT_Callback(char* topic, byte* payload, unsigned int length) {
+  Serial.print("Message arrived [");
+  Serial.print(topic);
+  Serial.print("] ");
+
+  String msg = "";
+  for (int i = 0; i < length; i++) {
+    Serial.print((char)payload[i]);
+    msg += (char)payload[i];
+  }
+  Serial.println();
+
+  // change payload to int
+  int t_minutes = msg.toInt();
+
+  //check if alarm is fired
+  if ( rtc.alarmFired(1) ) 
+  {
+      rtc.clearAlarm(1);
+      Serial.println(" - Alarm cleared");
+
+      // set alarm
+      if(!rtc.setAlarm1(  rtc.now() + TimeSpan(t_minutes * 60 ),DS3231_A1_Hour ))
+       {
+        Serial.println("Error, alarm wasn't set!");
+      }else 
+      {
+        Serial.println("Load turned on");
+        switch_load(false);
+        Serial.print("switching load off in ");
+        Serial.print(t_minutes * 60);
+        Serial.println(" seconds!");
+      }
+  }
+  else
+  {
+    DateTime alarm1_time = rtc.getAlarm1();
+
+    char alarm1Date[20] = "YYYY:MM:DD hh:mm:ss";
+    alarm1_time.toString(alarm1Date);
+    Serial.print(" [Alarm1 previously sets off at: ");
+    Serial.println(alarm1Date);
+
+    rtc.disableAlarm(1);
+    rtc.clearAlarm(1);
+
+    if(!rtc.setAlarm1(  alarm1_time + TimeSpan(t_minutes * 60 ),DS3231_A1_Hour ))
+       {
+        Serial.println("Error, alarm wasn't set!");
+      }else 
+      {
+        DateTime alarm1_time_new = rtc.getAlarm1();
+        switch_load(false);
+        char alarm1Date[12] = "DD hh:mm:ss";
+        alarm1_time_new.toString(alarm1Date);
+        Serial.print(" [Alarm1 now sets off at: ");
+        Serial.println(alarm1Date);
+      }
+  }
+
+}
+
+#else
+// Token switching
+#include <Preferences.h>
+Preferences sett_data;
+// sett_data.
+float token_balance;
+bool Create_alarm_flag;
+
+// fallback function to update nvm every minute
+void Update_local_token()
+{
+  // Set the flag that will be used:
+  // i. to create another alarm
+  // ii.update token balance
+  Create_alarm_flag = true;
+}
+
+// set RTC time
+void Set_RTC_Time()
+{
+  // set time when the RTC  lost power
+   if ( rtc.lostPower() )
+  {
+
+    rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+    Serial.println("lost power");
+  }
+
+
+  // setup the RTC to be able to set alarms to be used as interrupts
+  // disable RTC 32K pin
+  rtc.disable32K();
+
+  // set interrupt to trigger using falling edge
+  pinMode(CLOCK_INTERRUPT_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(CLOCK_INTERRUPT_PIN), Update_local_token, FALLING);
+
+  // clear alarm 1 and 2
+  rtc.clearAlarm(1);
+  rtc.clearAlarm(2);
+
+  // stop oscillating signals at SQW pin 
+  rtc.writeSqwPinMode(DS3231_OFF);
+
+  // disable alarm 2
+  rtc.disableAlarm(2);
+
+  sett_data.begin("meter_details",false);
+  bool tk_exists = sett_data.isKey("tk_bal");
+  if (!tk_exists )
+  {
+    Serial.println("Key did not exist");
+  sett_data.putFloat("tk_bal",0.8000);
+  }
+  // insert dummy token bal 
+  else
+  {
+  sett_data.putFloat("tk_bal",0.8000);
+
+  }
+
+  token_balance = sett_data.getFloat("tk_bal",0.0000);
+  Serial.print("Token balance is: ");
+  Serial.println(token_balance);
+
+  // switch load on if there are tokens remaining
+  if (token_balance > 0.0 )
+  {
+    switch_load (false);
+    Serial.println("Load switched on");
+  }
+}
+
+int Set_RTC_Alarm(int seconds)
+{
+  // TODO
+  // set up cumulative time periods
+  // reset SQW and alarm 1 flag
+
+  DateTime alarm_time_set = rtc.now() + TimeSpan(seconds);
+
+    Serial.print("Alarm set to ");
+  char off[20] = "YYYY:MM:DD hh:mm:ss";
+    alarm_time_set.toString(off);
+    Serial.println(off);
+
+  if ( !rtc.setAlarm1(rtc.now()+TimeSpan(seconds), DS3231_A1_Hour))
+  {
+    Serial.println("Error creating alarm");
+      return 0;
+  }
+  else
+  {
+    Serial.print("Alarm created to happen in: ");
+    Serial.print(seconds);
+    Serial.println(".");
+      return 1;
+  }
+}
+
+void MQTT_Callback(char* topic, byte* payload,  unsigned int length) {
+  Serial.print("Message arrived [");
+  Serial.print(topic);
+  Serial.print("] ");
+
+  String msg = "";
+  for (int i = 0; i < length; i++) {
+    Serial.print((char)payload[i]);
+    msg += (char)payload[i];
+  }
+  Serial.println();
+  
+  // update token balance
+  float loaded_tk = msg.toFloat();
+  token_balance = token_balance + loaded_tk;
+  sett_data.putFloat("tk_bal",token_balance);
+  
+
+}
+#endif  
+
+
+GSMClientSecure SIM7600_Client;
+// WiFiClientSecure espClient;
+PubSubClient Client(MQTT_SERVER,MQTT_PORT,MQTT_Callback,SIM7600_Client);
+/*
+ *This file contains the function definations for reading, writing sensor data
+ *and driving actuators
+*/
+#include"functions.h"
+
+
+
+//TODO too long sentences to be shited to scrolling text
+void Write_static_Lcd(int row, int column,char *message)
+{
+  lcd.setCursor(row, column);
+  lcd.backlight();
+  lcd.print(message);
+  // delay(5000);
+  
+}
+
+// create a message that scrolls through the screen
+void Write_dynamic_Lcd(int wrow, int wcolumn, int screenwidth, char *message)
+{
+    int string_length = strlen(message);
+
+    char *disp_message = (char *) calloc(screenwidth ,sizeof(char));
+
+    int i = 0;
+        lcd.backlight();
+
+    // scroll text on the lcd
+    while (string_length)
+    {
+        strncpy(disp_message, message + i, 16);
+        i++;
+        string_length--;
+        lcd.clear();
+        lcd.setCursor(wrow,wcolumn);
+        lcd.print(disp_message);
+        delay(700);
+    }
+    
+    free(disp_message);
+}
+
+// shift letter to the left of the screen
+void shift_letters(int screen_size ,char *text, char new_letter)
+{
+  // check length of text if greater than screen size
+  //shift word to the left if smaller
+  //splice word and shift to the left if greater
+  //update the screen
+}
+
+String Get_Time()
+{
+  DateTime now = rtc.now();
+  
+  
+  // And adding a leading zero when needed;
+  String yearStr = String(now.year(), DEC);
+  String monthStr = String(now.month(), DEC);
+  String dayStr = String(now.day(), DEC);
+  String hourStr = String(now.hour(), DEC); 
+  String minuteStr = String(now.minute(), DEC);
+  String secondStr = String(now.second(), DEC);
+  
+  // Complete time string
+  String formattedTime = yearStr + "-" + monthStr + "-" + dayStr + " " + hourStr + ":" + minuteStr + ":" + secondStr;
+
+  // Print the complete formatted time
+  Serial.println(formattedTime);
+
+  return formattedTime ;
+}
+
+int Send_AT_Commands(String command, int Timeout)
+{
+  sim7600.println(command);
+
+  long time = millis();
+  String response;
+  bool responded = false;
+  // wait timeout to end
+// ();
+  delay(Timeout);
+
+    // read data from GSM if available
+    while(sim7600.available())
+    {
+        // responded = true;
+        // read char by char as it is append to response
+        response += sim7600.read();
+        Serial.write(sim7600.read());
+
+    
+
+    // get out of timeout if already responded
+    // if (responded) break;
+  }
+  // return value to be changed 
+  return 1;
+}
+
+
+int GSM_NET_Setup()
+{
+  // che
+  Send_AT_Commands("AT+CSQ",3000);
+  Send_AT_Commands("AT+CGDCONT=1,\"IP\",\"" + APN + "\"",3000);
+
+  Send_AT_Commands("AT+CGACT=1,1",3000);
+
+  // Send_AT_Commands("AT+CMQTTSTART",3000);
+
+  // Send_AT_Commands("AT+CEREG",3000);
+  // Send_AT_Commands("AT+CGDCONT=1,\"IP\",\"", 2000);
+  // Send_AT_Commands("AT+CGACT=1,1",5000);
+  // Send_AT_Commands("AT+CGPADDR=1",2500);
+  // Send_AT_Commands("AT+CSSLCFG=\"sslversion\",0,4",2500);
+  // Send_AT_Commands("AT+CSSLCFG=\"authmode\",0,0",2500);
+  
+  //retunr value to be changed 
+  return 1;
+}
+
+// int GSM_MQTT_Setup()
+// {
+
+//   Serial.println("Starting MQTT service");
+
+//   Send_AT_Commands("AT+CMQTTSTART", 3000);
+
+//   Send_AT_Commands("AT+CMQTTACCQ=0,\"clientESP32\",1", 2000);
+
+//   Serial.println("Connecting to HiveMQ...");
+//   String usercfg = "AT+CMQTTUSERCFG=0,1,\"clientESP32\",\"" + MQTT_USER + "\",\"" + MQTT_PASS + "\",0,0,\"\"";
+//   Send_AT_Commands(usercfg, 2000);
+
+//   String connectCmd = "AT+CMQTTCONNECT=0,\"ssl://" + MQTT_SERVER + ":" + String(MQTT_PORT) + "\",60,1";
+//   Send_AT_Commands(connectCmd, 6000);
+//   // sendAT(connectCmd, 6000);
+//   // sendAT(usercfg);
+//   // String cmd =
+//   // "AT+CMQTTCONNECT=0,\"tcp://" +
+//   // String(mqtt_server) + ":" +
+//   // String(mqtt_port) +
+//   // "\",60,1,\"" +
+//   // String(mqtt_user) +
+//   // "\",\"" +
+//   // String(mqtt_pass) +
+//   // "\"";
+
+//   // Send_AT_Commands(cmd, 8000);
+
+//   // if (response.indexOf("OK") != -1)
+//   // {
+//   //   Serial.println("MQTT CONNECTED");
+//   //   mqttConnected = true;
+//   //   return true;
+//   // }
+//   // else
+//   // {
+//   //   Serial.println("MQTT CONNECTION FAILED");
+//   //   mqttConnected = false;
+//   //   return 0;
+//   // }
+//   return 1;
+// }
+
+
+int GSM_MQTT_Publish(String Topic, String message)
+{
+
+  // set the topic message to be published to
+  int topic_length = Topic.length();
+  Serial.println(topic_length);
+  Serial.println(Topic);
+  Send_AT_Commands("AT+CMQTTTOPIC=0,"+String(topic_length), 6000);
+  delay(1000);
+  sim7600.print(Topic);
+  delay(1000);
+
+  // set the messag eto be published
+  int msg_length = message.length();
+  Send_AT_Commands("AT+CMQTTPAYLOAD=0,"+String(msg_length), 6000);
+  delay(500);
+  sim7600.print(message);
+  delay(1000);
+
+  // send the message
+   // Publish
+  Send_AT_Commands("AT+CMQTTPUB=0,1,60",2000);
+
+  Serial.println("Secure MQTT Publish Done");
+  
+  return 1;
+}
+
+
+// connect A1 to input ground for accurate voltage measurement
+JsonDocument V_I_sensor_readings(int SAMPLE_RATE)
+{
+
+    JsonDocument doc;
+
+    // measure voltage
+    ads.setGain(GAIN_TWOTHIRDS);
+    long ADC_SUM = 0;
+    // ADC_SAMPLE_RATE
+    // Sum samples taken
+    for (int i = 0; i < SAMPLE_RATE; i++) 
+    {
+    ADC_SUM += (long) ads.readADC_SingleEnded(0);  // A0
+    delay(5);
+    }
+
+    long start = micros();
+    long ADC_AVG = ADC_SUM / (long) SAMPLE_RATE;
+
+    float VIN_ADC = ads.computeVolts(ADC_AVG);
+
+    float VIN_DC = VIN_ADC * (R1 + R2) / R2;
+
+    // measure current
+    ads.setGain(GAIN_SIXTEEN);
+    long Current_ADC_SUM = 0;
+
+    for (int i = 0; i < SAMPLE_RATE; i++) 
+    {
+    Current_ADC_SUM += (long) ads.readADC_Differential_2_3();  // A2-A3
+    delay(5);
+    }
+
+    long Current_ADC_AVG = Current_ADC_SUM / (long) SAMPLE_RATE;
+
+    float CIN_ADC = ads.computeVolts(Current_ADC_AVG);
+    Serial.print("Current ADS AVG is ");
+    Serial.print(Current_ADC_AVG,6);
+    Serial.print(" ADS is ");
+    Serial.println(CIN_ADC,6);
+    // // get current
+    float C_IN = CIN_ADC / Current_R;
+
+    long end = micros();
+    // get time taken in ms between measurement to get power consumed in Kwh
+    long time_taken = (end -start) / 1000;
+
+    // TODO increase precision by measuring consumption using time
+    // assume reading are taken every second
+    // update kwh every second
+    Serial.print("Energy consumed in ");
+    Serial.print(time_taken);
+    Serial.print("ms is: ");
+    // doc["energy"] = energy_consumed;
+    Serial.print((double)VIN_DC*(double)C_IN * 280.0 /3600000.0f,10);
+
+    double energy_consumed = (double)VIN_DC * (double)C_IN * 280.0 / 3600000.0f;
+    Serial.print("----");
+    Serial.println(energy_consumed);
+    consumed_tokens = consumed_tokens + energy_consumed;
+    Serial.println("Cummulative is ");
+    Serial.println(consumed_tokens);
+
+    // add voltage reading
+    doc["Voltage"] = VIN_DC;
+    doc["current"] = C_IN;
+    doc["meter"] = Meter_ID;
+
+    return doc;
+}
+
+JsonDocument Temp_H_sensor_readings()
+{
+
+  JsonDocument doc;
+  // temperature in oC
+  float Temperature = bme.readTemperature();
+  // humidity in percentage
+  float Humidity = bme.readHumidity();
+  // pressure in Hpa
+  float Pressure = bme.readPressure() / 100.0F;
+
+  // append data to json object
+  doc["Temp"] = Temperature;
+  doc["Humidity"] = Humidity;
+  doc["Pressure"] = Pressure;
+  doc["meter"] = Meter_ID;
+
+  return doc;
+}
+
+char* int_to_string(int integer)
+{
+  int digits = 0;
+  int Int_Converted = integer;
+
+  // count number o digits in the integer
+  while ( Int_Converted > 0)
+  {
+    Int_Converted = Int_Converted / 10;
+    digits++;
+  }
+
+  // convert integer into a string
+  Int_Converted = integer;
+
+  char *Number_String = (char*) malloc(digits * sizeof(char) + 1);
+
+  for (int i = 0; i < digits; i++)
+  {
+    int digit = Int_Converted - Int_Converted / 10 * 10;
+
+    int index = digits - i - 1;
+    
+    // convert digit into a char
+    char c = digit + '0';
+
+    // append char into string array
+    Number_String[index] = c;
+
+    Int_Converted = Int_Converted / 10;
+  }
+
+  // end string with null character
+    Number_String[digits] = '\0';
+
+    return Number_String;
+}
+
+void SendMessageSim7600(char *phonenumber, char *Textmessage)
+{
+  sim7600.println("AT+CMGF=1"); // Set SMS text mode
+  delay(1000);
+
+  sim7600.println("AT+CMGS=\"+254791280942\""); // Replace with phone number
+  delay(1000);
+
+
+  sim7600.print(Textmessage);
+  delay(500);
+
+  sim7600.write(26); // CTRL+Z to send
+}
+
+void switch_load(bool setstatus)
+{
+  // turn load on
+  if ( setstatus )
+  {
+    digitalWrite(Load_Control, LOW);
+  }
+  else
+  {
+    digitalWrite(Load_Control, HIGH);
+
+  }
+}
+
+ void reconnect() {
+
+  int mqtt_disco = 0;
+  while (!Client.connected() && mqtt_disco < 5) {
+    Serial.print("Connecting to MQTT with authentication...");
+    Serial.println(mqtt_disco);
+    String clientId = "ESP32S-" + String(random(0xffff), HEX);
+    
+    // Connect with username and password
+    if (Client.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)) {
+      Serial.println("connected!");
+      Client.subscribe("logger/token");
+      Client.publish("esp32s/status", "Connected with auth");
+    } 
+    else {
+      Serial.print("failed, rc=");
+      Serial.println(Client.state());
+      Store_Local = true;
+    result = db.loadFromFile(DB_FILENAME);
+    mqtt_disco++;
+    if (result == IMDB_OK) {
+    Serial.println("   ✓ Database loaded from SPIFFS!");
+    
+    // Show loaded data
+    int recordCount = db.getRecordCount();
+    Serial.printf("   Records loaded: %d\n", recordCount);
+    Serial.printf("   Memory usage: %d bytes\n", db.getMemoryUsage());
+    
+    // Display all records
+    Serial.println("\n   Loaded records:");
+    displayAllRecords();
+    createAndPopulateTable();
+  } else if (result == IMDB_ERROR_FILE_OPEN) {
+    Serial.println("   ℹ No existing database file found. Creating new table...");
+    createAndPopulateTable();
+    
+  } else if (result == IMDB_ERROR_TABLE_EXISTS) {
+    Serial.println("   ℹ Table already exists in memory (cannot load over existing table)");
+    
+  } else {
+    Serial.printf("   ✗ Error loading database: %s\n", ESP32IMDB::resultToString(result));
+    Serial.println("   Creating new table instead...");
+    createAndPopulateTable();
+  }
+    }
+  }
+}
+
+
+int MQTT_SETUP()
+{
+  // set insecure connection
+  SIM7600_Client.setInsecure();
+
+  // setup connection
+  Client.setServer(MQTT_SERVER, MQTT_PORT);
+  Client.setCallback(MQTT_Callback);
+
+  Client.setSocketTimeout(10);
+   MQTT_Restore_Connectivity();
+  delay(100);
+  
+
+  // while (!Client.connected()) {
+  //   Serial.println("TCP connection successful!");
+    
+  //   // Now establish MQTT protocol on top of TCP
+  //   // String clientId = "ESP32-" + String(random(0xffff), HEX);
+    
+  //   if (Client.connect(MQTT_CLIENTID,MQTT_USER,MQTT_PASS)) {
+  //     Serial.println("MQTT protocol established!");
+  //     Client.subscribe("logger/token");
+  //     Client.publish("esp32/status", "TCP connected");
+  //   } else {
+  //     Serial.print("MQTT connection failed, code: ");
+  //     Serial.println(Client.state());
+  //     // TCP is connected but MQTT handshake failed
+  //     espClient.stop();
+  //   }
+  // } 
+  return 1;
+}
+
+int MQTT_Restore_Connectivity()
+{
+  // check MQTT connection if still alive
+  bool Alive = Client.connect(MQTT_CLIENTID, MQTT_USER, MQTT_PASS);
+
+  if (Alive)
+  {
+    Serial.println("MQTT connected");
+    Client.subscribe("logger/token");
+
+    Serial.println("Success, subscribed to the topic"); 
+    // digitalWrite(MQTT_ON,HIGH);
+    // digitalWrite(MQTT_OFF,LOW);
+    return 1;
+  }
+  else
+  {
+    Serial.print("MQTT failed to connect. RC: ");
+    Serial.println(Client.state());
+    // digitalWrite(MQTT_OFF,HIGH);
+    // digitalWrite(MQTT_ON,LOW);
+
+    // #define MQTT_OFF_STATUS 
+    // setup local storage
+    
+    result = db.loadFromFile(DB_FILENAME);
+
+    if (result == IMDB_OK) {
+    Serial.println("   ✓ Database loaded from SPIFFS!");
+    
+    // Show loaded data
+    int recordCount = db.getRecordCount();
+    Serial.printf("   Records loaded: %d\n", recordCount);
+    Serial.printf("   Memory usage: %d bytes\n", db.getMemoryUsage());
+    
+    // Display all records
+    Serial.println("\n   Loaded records:");
+    displayAllRecords();
+    
+  } else if (result == IMDB_ERROR_FILE_OPEN) {
+    Serial.println("   ℹ No existing database file found. Creating new table...");
+    createAndPopulateTable();
+    
+  } else if (result == IMDB_ERROR_TABLE_EXISTS) {
+    Serial.println("   ℹ Table already exists in memory (cannot load over existing table)");
+    
+  } else {
+    Serial.printf("   ✗ Error loading database: %s\n", ESP32IMDB::resultToString(result));
+    Serial.println("   Creating new table instead...");
+    createAndPopulateTable();
+  }
+
+  // incremental id to be used as PK in the DB table
+  
+    // turn load off? if data is not storable
+    return 0;
+  }
+
+}
+
+int MQTT_PUBLISH_MSG(char* Topic, JsonDocument P_Message)
+{
+
+  // try to send the message 5 times 
+  int Reconnect_Trial = 0;
+
+  while ( Reconnect_Trial < 1 && !Client.connected() )
+  {
+    MQTT_Restore_Connectivity();
+    Reconnect_Trial ++;
+    delay(2000);
+  }
+
+  // return error code
+  if ( !Client.connected() )
+  {
+    Serial.println("MQTT broker did not connect");
+    return 0;
+  }
+  // change the JsonDocument to a string type
+  String Publish_Message;
+  serializeJson(P_Message, Publish_Message);
+
+  // publish the data to the topic 
+  Client.publish(Topic,Publish_Message.c_str());
+
+  return 1;
+}
+
+void MQTT_LOOP()
+{
+  // test connection and reconnect when disconnected
+  if ( !Client.connected() ) 
+  {
+    MQTT_Restore_Connectivity();
+  } 
+
+  Client.loop();
+}
+
+// static int callback(void *data, int argc, char **argv, char **azColName) {
+//    int i;
+//    Serial.printf("%s: ", (const char*)data);
+//    for (i = 0; i<argc; i++){
+//        Serial.printf("%s = %s\n", azColName[i], argv[i] ? argv[i] : "NULL");
+//    }
+//    Serial.printf("\n");
+//    return 0;
+// }
+
+// int db_open(const char *filename, sqlite3 **db) {
+//    int rc = sqlite3_open(filename, db);
+//    if (rc) {
+//        Serial.printf("Can't open database: %s\n", sqlite3_errmsg(*db));
+//        return rc;
+//    } else {
+//        Serial.printf("Opened database successfully\n");
+//    }
+//    return rc;
+// }
+
+// int db_exec(sqlite3 *db, const char *sql) {
+//    Serial.println(sql);
+//    long start = micros();
+//    int rc = sqlite3_exec(db, sql, callback, (void*)data, &zErrMsg);
+//    if (rc != SQLITE_OK) {
+//        Serial.printf("SQL error: %s\n", zErrMsg);
+//        sqlite3_free(zErrMsg);
+//    } else {
+//        Serial.printf("Operation done successfully\n");
+//    }
+//    Serial.print(F("Time taken:"));
+//    Serial.print((micros()-start)/1000);
+//    Serial.println("ms");
+//    return rc;
+// }
+
+// Create a new sensor data table
+void createAndPopulateTable() {
+
+  // Define table structure
+  IMDBColumn sensorColumns[] = {
+    {"ID", IMDB_TYPE_INT32},
+    {"Temp", IMDB_TYPE_FLOAT},
+    {"Humidity", IMDB_TYPE_FLOAT},
+    {"pressure", IMDB_TYPE_FLOAT},
+    {"voltage", IMDB_TYPE_FLOAT},
+    {"current", IMDB_TYPE_FLOAT}
+  };
+  
+  IMDBResult result = db.createTable(sensorColumns, 5);
+  if (result != IMDB_OK) {
+    Serial.printf("   ✗ Failed to create table: %s\n", ESP32IMDB::resultToString(result));
+    return;
+  }
+  Serial.println("   ✓ New table created");
+  
+  // Insert some sample data
+  Serial.println("\n   Inserting sample data...");
+}
+
+
+// Display all records in the database
+void displayAllRecords() {
+  int count = db.count();
+  if (count == 0) {
+    Serial.println("   (No records)");
+    return;
+  }
+  
+  // Get all records (no WHERE clause - pass nullptr)
+  IMDBSelectResult* results = nullptr;
+  int resultCount = 0;
+  
+  // Query by getting each record's ID
+  for (int i = 1; i <= count + 10; i++) {  // Try a range of IDs
+    IMDBSelectResult tempresult;
+    int32_t id = i;
+
+    
+    if (db.select("Temp", "ID", &id, &tempresult) == IMDB_OK && tempresult.hasValue) {
+      // Get other fields for this record
+      IMDBSelectResult HumidityResult, pressureResult, voltResult, currentResult, timeResult;
+      db.select("Humidity", "ID", &id, &HumidityResult);
+      db.select("pressure", "ID", &id, &pressureResult);
+      db.select("voltage", "ID", &id, &voltResult);
+      db.select("current", "ID", &id, &currentResult);
+      // db.select("Timestamp", "ID", &id, &timeResult);
+      
+      Serial.printf("   [ID %d] temp: %.2f  humidity: %.2f pressure: %.2f voltage: %.2f current: %.2f\n",
+                    i,
+                    tempresult.floatValue,
+                    HumidityResult.floatValue,
+                    pressureResult.floatValue,
+                    voltResult.floatValue,
+                    currentResult.floatValue
+                    // timeResult.floatValue,
+                    // timeResult.floatValue,
+                    // timeResult.floatValue,
+      );
+    }
+  }
+
+  // drop table ater displaying all records
+  db.dropTable();
+}
+/*
+ * This file contains the initialization of esp settings such as
+ *          #wifi configuration
+ *          #gps and gsm configuration
+ *          #API consumption settings
+*/
+// declare that these variables is defined elsewhere, will be discovered during compile time
+// extern HardwareSerial sim7600;
+// extern SIM76XX SIM7600;
+extern LiquidCrystal_I2C lcd;
+
+// #include <WiFi.h>
+
+// when GSM is not to be used
+// void wifi_setup()
+// {
+//   WiFi.mode(WIFI_STA);
+//     WiFi.begin("BSN", "Bradley@123");
+//
+//     // if ( WiFi.status() )
+//     //  switch (WiFi.status()) {
+//     //   case WL_NO_SSID_AVAIL: Serial.println("[WiFi] SSID not found"); break;
+//     //   case WL_CONNECT_FAILED:
+//     //     Serial.print("[WiFi] Failed - WiFi not connected! Reason: ");
+//     //     return;
+//     //     break;
+//     //   case WL_CONNECTION_LOST: Serial.println("[WiFi] Connection was lost"); break;
+//     //   case WL_SCAN_COMPLETED:  Serial.println("[WiFi] Scan is completed"); break;
+//     //   case WL_DISCONNECTED:    Serial.println("[WiFi] WiFi is disconnected"); break;
+//     //   case WL_CONNECTED:
+//     //     Serial.println("[WiFi] WiFi is connected!");
+//     //     Serial.print("[WiFi] IP address: ");
+//     //     Serial.println(WiFi.localIP());
+//     //     return;
+//     //     break;
+//     //   default:
+//     //     Serial.print("[WiFi] WiFi Status: ");
+//     //     Serial.println(WiFi.status());
+//     //     break;
+//     // }
+//     int skip = 0;
+//      while (WiFi.status() != WL_CONNECTED && skip < 20) {
+//     delay(500);
+//     Serial.print(".");
+//     skip++;
+//   }
+//
+//   Serial.println("");
+//   Serial.println("WiFi connected!");
+//   Serial.println("IP address: ");
+//   Serial.println(WiFi.localIP());
+// }
+//
+
+// create task to run this separately as module takes 25s to start up
+void sim_setup()
+{
+  // start UART connnection 
+  sim7600.begin(115200, SERIAL_8N1, RXD2, TXD2);
+
+  Serial.println("Initializing SIM7600... repeat");
+  lcd.clear();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print("SIM7600 starting");
+  lcd.setCursor(1,1);
+  lcd.print("up");
+  
+  sim7600.println("AT");
+}
+
+// setup sim7600 connection using AIS library
+void SIM7600_SETUP()
+{
+  // TODO attempt connection 3-5 times before declaring failure to connect
+  int connection_try = 0;
+  if (!SIM7600.begin() )
+  {
+    Serial.println("Attempting to connect to GSM");
+    // connection_try++;
+  }
+  Serial.println("Success()ully connected to SIM services");
+}
